@@ -298,7 +298,9 @@ fun DashboardScreen(
                         onOpenSchedules = { activeOverlay = OverlayScreen.SCHEDULES },
                         onOpenFamilySettings = { activeOverlay = OverlayScreen.FAMILY_SETTINGS },
                         onShowAllCategory = { expandedCategory = it },
-                        onDeviceClick = { selectedDevice = it }
+                        onDeviceClick = { selectedDevice = it },
+                        onGrantLaptop = viewModel::grantLaptopLogin,
+                        onDenyLaptop = viewModel::denyLaptopLogin
                     )
                 }
             }
@@ -429,7 +431,17 @@ fun DashboardScreen(
             onRemove = {
                 viewModel.removeDevice(device.id)
                 selectedDevice = null
-            }
+            },
+            onGrant = { minutes ->
+                viewModel.grantLaptopLogin(device.id, minutes)
+                selectedDevice = null
+            },
+            onDeny = {
+                viewModel.denyLaptopLogin(device.id)
+                selectedDevice = null
+            },
+            onSetLoginGate = { viewModel.setLaptopLoginGate(device.id, it) },
+            loadOfflineSecret = { viewModel.laptopOfflineSecret(device.id) }
         )
     }
 }

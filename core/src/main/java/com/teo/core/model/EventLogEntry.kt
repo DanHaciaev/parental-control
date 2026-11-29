@@ -16,7 +16,11 @@ enum class EventType {
      *  off a moment later, so this is best-effort, but it's the only way the parent finds out at
      *  all: once the radio is off, there's nothing left to report anything with, and the device
      *  goes dark exactly like a lost/switched-off phone until airplane mode is turned back off. */
-    AIRPLANE_MODE_ENABLED
+    AIRPLANE_MODE_ENABLED,
+    /** The laptop's login gate is waiting for a parent's "Разрешить" (see Device.loginRequest). */
+    LAPTOP_LOGIN_REQUEST,
+    /** Someone fought the laptop's gate screen (killed it repeatedly) and was signed out. */
+    LAPTOP_GATE_TAMPERED
 }
 
 data class EventLogEntry(

@@ -1,18 +1,38 @@
 using System.Diagnostics;
+using Microsoft.Win32;
 using NestKidCommon;
 
+// Nest Kid for Windows — installer. Run as administrator (the manifest asks for it), from the
+// parent's admin account. Fresh machine: pairs with a code from the parent's phone and installs.
+// Already paired: offers to update the protection in place or to remove Nest Kid completely.
+
+using var http = new HttpClient();
 Console.OutputEncoding = System.Text.Encoding.UTF8;
+
+const string ServiceName = "NestKidService";
+var installDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "NestKid");
 
 Console.WriteLine("=== Nest Kid — настройка ноутбука ===");
 Console.WriteLine();
 
 if (DeviceConfig.Load() != null)
 {
-    Console.WriteLine("Этот ноутбук уже привязан. Чтобы привязать заново, сначала удалите");
-    Console.WriteLine($"папку {DeviceConfig.ConfigDir} и остановите/удалите службу NestKidService.");
-    Console.WriteLine();
-    Console.WriteLine("Нажмите Enter для выхода...");
-    Console.ReadLine();
+    Console.WriteLine("Этот ноутбук уже привязан к Nest.");
+    Console.WriteLine("  1 — обновить защиту (привязка сохранится)");
+    Console.WriteLine("  2 — полностью удалить Nest Kid с ноутбука");
+    Console.WriteLine("  Enter — выйти");
+    Console.Write("Выбор: ");
+    var choice = Console.ReadLine()?.Trim();
+    if (choice == "1")
+    {
+        Install();
+        Finish("Защита обновлена.");
+    }
+    else if (choice == "2")
+    {
+        Uninstall();
+        Finish("Nest Kid удалён с ноутбука. Не забудьте отвязать ноутбук в приложении на телефоне.");
+    }
     return;
 }
 
@@ -21,11 +41,10 @@ var rawCode = Console.ReadLine() ?? "";
 var code = new string(rawCode.Where(char.IsDigit).ToArray());
 if (code.Length != 6)
 {
-    Console.WriteLine("Код должен состоять из 6 цифр.");
+    Finish("Код должен состоять из 6 цифр.");
     return;
 }
 
-using var http = new HttpClient();
 var authClient = new FirebaseAuthClient(http, FirebaseConfig.ApiKey);
 var firestore = new FirestoreRestClient(http);
 
@@ -39,7 +58,7 @@ try
 }
 catch (Exception e)
 {
-    Console.WriteLine($"Не удалось подключиться: {e.Message}");
+    Finish($"Не удалось подключиться: {e.Message}");
     return;
 }
 
@@ -48,22 +67,22 @@ var deviceUid = auth.LocalId;
 var codeDoc = await firestore.GetDocumentAsync(auth.IdToken, $"pairingCodes/{code}");
 if (codeDoc == null)
 {
-    Console.WriteLine("Код не найден. Проверьте, что ввели его правильно.");
+    Finish("Код не найден. Проверьте, что ввели его правильно.");
     return;
 }
 if (codeDoc.TryGetValue("used", out var usedVal) && usedVal is true)
 {
-    Console.WriteLine("Этот код уже использован. Сгенерируйте новый код на телефоне мамы.");
+    Finish("Этот код уже использован. Сгенерируйте новый код на телефоне мамы.");
     return;
 }
 if (codeDoc.TryGetValue("expiresAt", out var expiresVal) && expiresVal is DateTime expiresAt && expiresAt < DateTime.UtcNow)
 {
-    Console.WriteLine("Код истёк. Сгенерируйте новый код на телефоне мамы.");
+    Finish("Код истёк. Сгенерируйте новый код на телефоне мамы.");
     return;
 }
 if (!codeDoc.TryGetValue("familyId", out var familyIdVal) || familyIdVal is not string familyId || familyId.Length == 0)
 {
-    Console.WriteLine("Некорректный код.");
+    Finish("Некорректный код.");
     return;
 }
 
@@ -73,12 +92,13 @@ var created = await firestore.CreateDocumentAsync(auth.IdToken, $"families/{fami
 {
     ["type"] = "windows",
     ["label"] = "Ноутбук",
+    ["loginGate"] = true,
     ["createdAt"] = DateTime.UtcNow
 });
 if (!created)
 {
-    Console.WriteLine("Не удалось привязать устройство. Возможно, оно уже привязано, или");
-    Console.WriteLine("правила Firestore ещё не опубликованы — обратитесь к тому, кто настраивал приложение.");
+    Finish("Не удалось привязать устройство. Возможно, правила Firestore ещё не опубликованы — " +
+           "обратитесь к тому, кто настраивал приложение.");
     return;
 }
 
@@ -88,62 +108,143 @@ try
 }
 catch
 {
-    // Best-effort — the device is already paired at this point either way (see claimCodeForDevice's
-    // Kotlin sibling for the same tradeoff: the code just lingers reusable until its 15-min TTL).
+    // Best-effort — the device is paired either way; the code just lingers until its 15-min TTL.
 }
 
-var config = new DeviceConfig { FamilyId = familyId, DeviceId = deviceUid, RefreshToken = auth.RefreshToken };
-config.Save();
+new DeviceConfig { FamilyId = familyId, DeviceId = deviceUid, RefreshToken = auth.RefreshToken }.Save();
 
-Console.WriteLine("Устройство привязано. Настраиваем защиту от случайного отключения...");
-
+// The offline-code secret: kept locally (admin-only folder) and handed to the parents once.
+var secret = OfflineCode.NewSecret();
+OfflineSecret.Save(secret);
 try
 {
-    RunProcess("icacls", $"\"{DeviceConfig.ConfigDir}\" /inheritance:r /grant:r \"SYSTEM:(OI)(CI)F\" \"BUILTIN\\Administrators:(OI)(CI)F\"");
+    await firestore.CreateDocumentAsync(auth.IdToken, $"families/{familyId}/devices/{deviceUid}/secrets", "offline",
+        new Dictionary<string, object?> { ["secret"] = Convert.ToBase64String(secret) });
 }
-catch (Exception e)
+catch
 {
-    Console.WriteLine($"Не удалось ограничить доступ к папке настроек: {e.Message}");
-}
-
-var serviceExePath = Path.Combine(AppContext.BaseDirectory, "..", "NestKidService", "NestKidService.exe");
-serviceExePath = Path.GetFullPath(serviceExePath);
-if (!File.Exists(serviceExePath))
-{
-    // Fall back to assuming NestKidService.exe sits next to this exe — the expected layout once
-    // both are published side-by-side into one install folder.
-    serviceExePath = Path.Combine(AppContext.BaseDirectory, "NestKidService.exe");
+    // The service retries the upload on its first sync.
 }
 
-try
+Console.WriteLine("Устройство привязано.");
+Install();
+Finish("Готово! Теперь после каждого входа в Windows ноутбук будет закрыт, пока мама не разрешит вход на телефоне.");
+
+// ---------------------------------------------------------------------------------------------
+
+void Install()
 {
-    RunProcess("sc.exe", "stop NestKidService", ignoreFailure: true);
-    RunProcess("sc.exe", "delete NestKidService", ignoreFailure: true);
-    RunProcess("sc.exe", $"create NestKidService binPath= \"{serviceExePath}\" start= delayed-auto obj= LocalSystem DisplayName= \"Nest Kid\"");
-    RunProcess("sc.exe", "failure NestKidService reset= 86400 actions= restart/5000/restart/5000/restart/5000");
-    RunProcess("sc.exe", "start NestKidService");
+    Console.WriteLine("Устанавливаем защиту...");
+
+    // Config/state folder: Administrators + SYSTEM only — the child's account can't read the
+    // device credentials or the code secret.
+    Directory.CreateDirectory(DeviceConfig.ConfigDir);
+    Run("icacls", $"\"{DeviceConfig.ConfigDir}\" /inheritance:r /grant:r \"*S-1-5-18:(OI)(CI)F\" \"*S-1-5-32-544:(OI)(CI)F\"");
+
+    // Program files: copied into Program Files so a non-admin user can't swap the executables.
+    Run("sc.exe", $"stop {ServiceName}", ignoreFailure: true);
+    WaitForServiceStop();
+    Directory.CreateDirectory(installDir);
+    foreach (var name in new[] { "NestKidService.exe", "NestKidGate.exe", "NestKidSetup.exe" })
+    {
+        var source = Path.Combine(AppContext.BaseDirectory, name);
+        var target = Path.Combine(installDir, name);
+        // Re-running setup from the install folder itself: the files are already in place.
+        if (File.Exists(source) && !string.Equals(Path.GetFullPath(source), Path.GetFullPath(target), StringComparison.OrdinalIgnoreCase))
+        {
+            File.Copy(source, target, overwrite: true);
+        }
+    }
+    var serviceExe = Path.Combine(installDir, "NestKidService.exe");
+    if (!File.Exists(serviceExe) || !File.Exists(Path.Combine(installDir, "NestKidGate.exe")))
+    {
+        throw new FileNotFoundException("NestKidService.exe и NestKidGate.exe должны лежать рядом с установщиком.");
+    }
+
+    Run("sc.exe", $"delete {ServiceName}", ignoreFailure: true);
+    Run("sc.exe", $"create {ServiceName} binPath= \"{serviceExe}\" start= auto obj= LocalSystem DisplayName= \"Nest Kid\"");
+    Run("sc.exe", $"description {ServiceName} \"Родительский контроль Nest: вход в Windows только с разрешения родителя\"");
+    Run("sc.exe", $"failure {ServiceName} reset= 86400 actions= restart/2000/restart/2000/restart/2000");
+
+    // Also in Safe Mode — otherwise booting into it would skip the gate.
+    foreach (var mode in new[] { "Minimal", "Network" })
+    {
+        using var key = Registry.LocalMachine.CreateSubKey($@"SYSTEM\CurrentControlSet\Control\SafeBoot\{mode}\{ServiceName}");
+        key.SetValue("", "Service");
+    }
+
+    // Policies only an administrator can change: a password after sleep, and closing the lid sleeps.
+    SetPowerPolicy("0e796bdb-100d-47d6-a2d5-f7d2daa51f51", 1); // require sign-in on wake
+    SetPowerPolicy("5CA83367-6E45-459F-A27B-476B1D01C936", 1); // lid close → sleep
+
+    Run("sc.exe", $"start {ServiceName}");
 }
-catch (Exception e)
+
+void Uninstall()
 {
-    Console.WriteLine($"Не удалось установить службу: {e.Message}");
-    Console.WriteLine($"Путь к NestKidService.exe: {serviceExePath}");
+    Run("sc.exe", $"stop {ServiceName}", ignoreFailure: true);
+    WaitForServiceStop();
+    Run("sc.exe", $"delete {ServiceName}", ignoreFailure: true);
+    foreach (var mode in new[] { "Minimal", "Network" })
+    {
+        Registry.LocalMachine.DeleteSubKeyTree($@"SYSTEM\CurrentControlSet\Control\SafeBoot\{mode}\{ServiceName}", throwOnMissingSubKey: false);
+    }
+    foreach (var setting in new[] { "0e796bdb-100d-47d6-a2d5-f7d2daa51f51", "5CA83367-6E45-459F-A27B-476B1D01C936" })
+    {
+        Registry.LocalMachine.DeleteSubKeyTree($@"SOFTWARE\Policies\Microsoft\Power\PowerSettings\{setting}", throwOnMissingSubKey: false);
+    }
+    // Task Manager may still be switched off for the child's account if the gate was up.
+    foreach (var sid in Registry.Users.GetSubKeyNames())
+    {
+        using var key = Registry.Users.OpenSubKey($@"{sid}\Software\Microsoft\Windows\CurrentVersion\Policies\System", writable: true);
+        key?.DeleteValue("DisableTaskMgr", throwOnMissingValue: false);
+    }
+    TryDeleteDirectory(DeviceConfig.ConfigDir);
+    // Our own exe may be running from there — whatever can't be deleted now is left behind.
+    TryDeleteDirectory(installDir);
+}
+
+static void SetPowerPolicy(string settingGuid, int value)
+{
+    using var key = Registry.LocalMachine.CreateSubKey($@"SOFTWARE\Policies\Microsoft\Power\PowerSettings\{settingGuid}");
+    key.SetValue("ACSettingIndex", value, RegistryValueKind.DWord);
+    key.SetValue("DCSettingIndex", value, RegistryValueKind.DWord);
+}
+
+static void WaitForServiceStop()
+{
+    for (var i = 0; i < 20; i++)
+    {
+        if (!Process.GetProcessesByName("NestKidService").Any()) return;
+        Thread.Sleep(500);
+    }
+}
+
+static void TryDeleteDirectory(string path)
+{
+    try
+    {
+        if (Directory.Exists(path)) Directory.Delete(path, recursive: true);
+    }
+    catch
+    {
+        // Partially removed — harmless leftovers.
+    }
+}
+
+static void Finish(string message)
+{
+    Console.WriteLine();
+    Console.WriteLine(message);
+    Console.WriteLine();
+    Console.WriteLine("ВАЖНО: учётная запись, под которой играет ребёнок, должна быть ОБЫЧНОЙ (не администратором),");
+    Console.WriteLine("а пароль администратора должен знать только родитель — иначе защиту можно отключить.");
+    Console.WriteLine();
     Console.WriteLine("Нажмите Enter для выхода...");
     Console.ReadLine();
-    return;
 }
 
-Console.WriteLine();
-Console.WriteLine("Готово! Лимит времени теперь можно ставить с телефона мамы.");
-Console.WriteLine();
-Console.WriteLine("ВАЖНО: чтобы это действительно работало, учётная запись ребёнка на этом");
-Console.WriteLine("ноутбуке должна быть ОБЫЧНОЙ (не администратором). Если ребёнок — администратор,");
-Console.WriteLine("он сможет отключить эту защиту через Службы Windows. Пароль от учётной записи");
-Console.WriteLine("администратора должен знать только родитель.");
-Console.WriteLine();
-Console.WriteLine("Нажмите Enter для выхода...");
-Console.ReadLine();
-
-static void RunProcess(string fileName, string arguments, bool ignoreFailure = false)
+static void Run(string fileName, string arguments, bool ignoreFailure = false)
 {
     var psi = new ProcessStartInfo(fileName, arguments)
     {
@@ -156,7 +257,7 @@ static void RunProcess(string fileName, string arguments, bool ignoreFailure = f
     process.WaitForExit();
     if (process.ExitCode != 0 && !ignoreFailure)
     {
-        var stderr = process.StandardError.ReadToEnd();
+        var stderr = process.StandardError.ReadToEnd() + process.StandardOutput.ReadToEnd();
         throw new InvalidOperationException($"{fileName} {arguments} exited {process.ExitCode}: {stderr}");
     }
 }

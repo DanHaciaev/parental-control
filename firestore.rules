@@ -208,15 +208,32 @@ service cloud.firestore {
 
       match /devices/{deviceId} {
         allow read: if isFamilyMember(familyId);
-        allow create: if isSignedIn() && request.auth.uid == deviceId;
+        // A laptop registers itself; it may never arrive with time already granted.
+        allow create: if isSignedIn() && request.auth.uid == deviceId &&
+          !('loginGrant' in request.resource.data);
+        // Login gate: the laptop can only ASK (loginRequest, always PENDING) and report what it is
+        // spending; only a parent can GRANT time (loginGrant) or switch the gate (loginGate).
         allow update: if
           (isParent(familyId) &&
             request.resource.data.diff(resource.data).affectedKeys()
-              .hasOnly(['label', 'dailyLimitMinutes', 'pendingCommand'])) ||
+              .hasOnly(['label', 'dailyLimitMinutes', 'pendingCommand', 'loginGate', 'loginGrant', 'loginRequest'])) ||
           (isSignedIn() && request.auth.uid == deviceId &&
             request.resource.data.diff(resource.data).affectedKeys()
-              .hasOnly(['todayDateKey', 'todayMinutesUsed', 'lastSeenAt', 'pendingCommand']));
+              .hasOnly(['todayDateKey', 'todayMinutesUsed', 'lastSeenAt', 'pendingCommand',
+                        'loginRequest', 'activeGrantId', 'activeGrantUsedMinutes', 'gateShowing']) &&
+            (!('loginRequest' in request.resource.data) ||
+              request.resource.data.loginRequest == resource.data.get('loginRequest', null) ||
+              request.resource.data.loginRequest.status == 'PENDING'));
         allow delete: if isParent(familyId);
+
+        // The offline-code secret: written once by the laptop at setup, readable only by parents
+        // (not by the child's phone or by the laptop's own account afterwards).
+        match /secrets/{secretId} {
+          allow read: if isParent(familyId);
+          allow create: if isSignedIn() && request.auth.uid == deviceId;
+          allow update: if false;
+          allow delete: if isParent(familyId);
+        }
       }
     }
 

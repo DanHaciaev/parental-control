@@ -122,7 +122,9 @@ fun HomeContent(
     onOpenSchedules: () -> Unit,
     onOpenFamilySettings: () -> Unit,
     onShowAllCategory: (AppCategory) -> Unit,
-    onDeviceClick: (Device) -> Unit
+    onDeviceClick: (Device) -> Unit,
+    onGrantLaptop: (String, Int) -> Unit = { _, _ -> },
+    onDenyLaptop: (String) -> Unit = {}
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -135,6 +137,18 @@ fun HomeContent(
                 StatusCard(
                     status = uiState.deviceStatus,
                     modifier = Modifier.padding(horizontal = 20.dp).overlapAbove(40.dp)
+                )
+            }
+        }
+
+        // Laptops first: a pending "просит войти" is the one thing here that is waiting on the parent.
+        items(uiState.devices, key = { it.id }) { device ->
+            Box(Modifier.padding(horizontal = 20.dp)) {
+                DeviceCard(
+                    device = device,
+                    onClick = { onDeviceClick(device) },
+                    onGrant = { minutes -> onGrantLaptop(device.id, minutes) },
+                    onDeny = { onDenyLaptop(device.id) }
                 )
             }
         }
@@ -160,10 +174,6 @@ fun HomeContent(
                     modifier = Modifier.weight(1f)
                 )
             }
-        }
-
-        items(uiState.devices, key = { it.id }) { device ->
-            Box(Modifier.padding(horizontal = 20.dp)) { DeviceCard(device = device, onClick = { onDeviceClick(device) }) }
         }
 
         appSection("Заблокировано", uiState.blocked, onAppClick) { onShowAllCategory(AppCategory.BLOCKED) }

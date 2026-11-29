@@ -26,6 +26,9 @@ object FirestorePaths {
     const val SCHEDULES = "schedules"
     const val HISTORY = "history"
     const val DEVICES = "devices"
+    /** devices/{deviceId}/secrets/offline — the laptop's offline-code secret, parent-readable only. */
+    const val DEVICE_SECRETS = "secrets"
+    const val DEVICE_OFFLINE_SECRET_DOC = "offline"
     const val LISTEN_SESSION = "listenSession"
     const val LISTEN_SESSION_CURRENT_DOC = "current"
     const val CALLER_ICE_CANDIDATES = "callerCandidates"

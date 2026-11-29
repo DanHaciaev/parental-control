@@ -82,6 +82,8 @@ private fun eventIconRes(type: EventType): Int = when (type) {
     EventType.SOS -> CoreR.drawable.nest_ic_siren
     EventType.GEOFENCE -> CoreR.drawable.nest_ic_map_pin
     EventType.PROTECTION_TAMPERED -> CoreR.drawable.nest_ic_triangle_alert
+    EventType.LAPTOP_LOGIN_REQUEST -> CoreR.drawable.nest_ic_laptop
+    EventType.LAPTOP_GATE_TAMPERED -> CoreR.drawable.nest_ic_triangle_alert
     EventType.LOCATION_DISABLED -> CoreR.drawable.nest_ic_ban
     EventType.INSTALL_ATTEMPT -> CoreR.drawable.nest_ic_package
     EventType.AIRPLANE_MODE_ENABLED -> CoreR.drawable.nest_ic_triangle_alert

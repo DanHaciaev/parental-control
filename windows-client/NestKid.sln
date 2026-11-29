@@ -9,6 +9,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "NestKidSetup", "NestKidSetu
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "NestKidService", "NestKidService\NestKidService.csproj", "{6DD93A90-FFB6-4EDA-B8C2-32974AD7B4EF}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "NestKidGate", "NestKidGate\NestKidGate.csproj", "{D702928B-716E-40FA-A86E-45263F6782BE}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -30,5 +32,9 @@ Global
 		{6DD93A90-FFB6-4EDA-B8C2-32974AD7B4EF}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{6DD93A90-FFB6-4EDA-B8C2-32974AD7B4EF}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{6DD93A90-FFB6-4EDA-B8C2-32974AD7B4EF}.Release|Any CPU.Build.0 = Release|Any CPU
+		{D702928B-716E-40FA-A86E-45263F6782BE}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{D702928B-716E-40FA-A86E-45263F6782BE}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{D702928B-716E-40FA-A86E-45263F6782BE}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{D702928B-716E-40FA-A86E-45263F6782BE}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 EndGlobal

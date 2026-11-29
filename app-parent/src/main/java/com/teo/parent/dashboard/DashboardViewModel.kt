@@ -274,7 +274,41 @@ class DashboardViewModel @Inject constructor(
         viewModelScope.launch { runCatching { deviceRepository.setDeviceDailyLimit(familyId, deviceId, minutes) } }
     }
 
+    fun grantLaptopLogin(deviceId: String, minutes: Int) {
+        val familyId = _uiState.value.familyId ?: return
+        viewModelScope.launch { runCatching { deviceRepository.grantLogin(familyId, deviceId, minutes) } }
+    }
+
+    fun denyLaptopLogin(deviceId: String) {
+        val familyId = _uiState.value.familyId ?: return
+        viewModelScope.launch { runCatching { deviceRepository.denyLogin(familyId, deviceId) } }
+    }
+
+    fun setLaptopLoginGate(deviceId: String, enabled: Boolean) {
+        val familyId = _uiState.value.familyId ?: return
+        viewModelScope.launch { runCatching { deviceRepository.setLoginGate(familyId, deviceId, enabled) } }
+    }
+
+    suspend fun laptopOfflineSecret(deviceId: String): ByteArray? {
+        val familyId = _uiState.value.familyId ?: return null
+        return deviceRepository.getOfflineSecret(familyId, deviceId)
+    }
+
+    /** With the login gate on, "lock now" also ends the running grant so the gate comes back
+     *  instead of just the Windows lock screen. */
     fun lockDeviceNow(deviceId: String) {
+        val familyId = _uiState.value.familyId ?: return
+        viewModelScope.launch {
+            runCatching {
+                if (_uiState.value.devices.firstOrNull { it.id == deviceId }?.loginGate == true) {
+                    deviceRepository.endLaptopSession(familyId, deviceId)
+                }
+            }
+        }
+        lockDeviceNowCommand(deviceId)
+    }
+
+    private fun lockDeviceNowCommand(deviceId: String) {
         val familyId = _uiState.value.familyId ?: return
         viewModelScope.launch { runCatching { deviceRepository.sendDeviceCommand(familyId, deviceId, CommandType.LOCK_NOW) } }
     }

@@ -45,6 +45,10 @@ class AccountRepository @Inject constructor(
                 if (family.parentUid == uid) update["parentUid"] = others.first()
                 familyRef.update(update).await()
             } else {
+                // Each laptop's secrets subcollection first — deleting a device doc leaves it behind.
+                familyRef.collection(FirestorePaths.DEVICES).get().await().documents.forEach { device ->
+                    deleteAll(device.reference.collection(FirestorePaths.DEVICE_SECRETS))
+                }
                 FAMILY_SUBCOLLECTIONS.forEach { name -> deleteAll(familyRef.collection(name)) }
                 val listenSession = familyRef.collection(FirestorePaths.LISTEN_SESSION)
                     .document(FirestorePaths.LISTEN_SESSION_CURRENT_DOC)
