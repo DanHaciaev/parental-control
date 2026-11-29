@@ -417,8 +417,11 @@ fun NestOnboardingScreen(
         modifier = modifier
             .fillMaxSize()
             .background(NestColors.Background)
-            .verticalScroll(rememberScrollState())
+            // Screens draw edge to edge: keep the last button clear of the system navigation
+            // bar (3-button nav on Samsung covered "Не сейчас") and of the keyboard.
+            .navigationBarsPadding()
             .imePadding()
+            .verticalScroll(rememberScrollState())
     ) {
         NestHeader(bottomPadding = 36.dp) {
             Spacer(Modifier.height(12.dp))
