@@ -20,8 +20,13 @@ namespace NestKidService;
 public class Worker : BackgroundService
 {
     private static readonly TimeSpan TickInterval = TimeSpan.FromSeconds(1);
-    private static readonly TimeSpan SyncInterval = TimeSpan.FromSeconds(60);
+    /// <summary>How often the parent's settings are read — always, so a new grant or "Закрыть
+    /// сейчас" lands within seconds even while the laptop is open.</summary>
+    private static readonly TimeSpan SyncInterval = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan GateSyncInterval = TimeSpan.FromSeconds(5);
+    /// <summary>Usage is written back only when the gate/grant state changed, or this often —
+    /// keeps writes well inside Firestore's free daily quota.</summary>
+    private static readonly TimeSpan ReportInterval = TimeSpan.FromSeconds(60);
     private static readonly TimeSpan LockRetryInterval = TimeSpan.FromSeconds(3);
 
     /// <summary>The gate being closed this many times within [TamperWindow] signs the user out.</summary>
@@ -48,6 +53,8 @@ public class Worker : BackgroundService
 
     private double _secondsAccumulator;
     private DateTime _lastSyncAt = DateTime.MinValue;
+    private DateTime _lastReportAt = DateTime.MinValue;
+    private string? _lastReportedState;
     private DateTime _lastLockAttemptAt = DateTime.MinValue;
 
     // Gate runtime (not persisted).
@@ -541,19 +548,31 @@ public class Worker : BackgroundService
             }
 
             Dictionary<string, object?> report;
+            string reportedState;
             lock (_lock)
             {
+                // What the gate WILL be after this sync (a grant just applied above opens it on the
+                // next tick) — reporting the stale _gateEngaged left the parent's card on "Закрыт"
+                // for a whole report interval after the laptop had already opened.
+                var gateShowing = _state.LoginGate && !GrantActive();
+                var usedMinutes = _state.ActiveGrantUsedSeconds / 60;
+                reportedState = $"{_state.ActiveGrantId}|{usedMinutes}|{gateShowing}";
                 report = new Dictionary<string, object?>
                 {
                     ["todayDateKey"] = _state.TodayDateKey,
                     ["todayMinutesUsed"] = _state.TodayMinutesUsed,
                     ["lastSeenAt"] = DateTime.UtcNow,
                     ["activeGrantId"] = _state.ActiveGrantId,
-                    ["activeGrantUsedMinutes"] = _state.ActiveGrantUsedSeconds / 60,
-                    ["gateShowing"] = _gateEngaged
+                    ["activeGrantUsedMinutes"] = usedMinutes,
+                    ["gateShowing"] = gateShowing
                 };
             }
-            await _firestore.PatchDocumentAsync(_idToken, DevicePath, report);
+            if (reportedState != _lastReportedState || DateTime.UtcNow - _lastReportAt >= ReportInterval)
+            {
+                await _firestore.PatchDocumentAsync(_idToken, DevicePath, report);
+                _lastReportedState = reportedState;
+                _lastReportAt = DateTime.UtcNow;
+            }
         }
         catch (Exception e)
         {

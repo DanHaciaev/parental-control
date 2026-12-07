@@ -20,14 +20,16 @@ class MainActivity : FragmentActivity() {
     // running delivers here via onNewIntent instead of spawning a second instance — this state is
     // what actually carries the deep-link across that.
     private val openInstallApprovals = mutableStateOf(false)
+    private val openLaptopFamily = mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         openInstallApprovals.value = consumeDeepLink(intent)
+        openLaptopFamily.value = intent?.getStringExtra(EventNotifications.EXTRA_OPEN_LAPTOP_FAMILY)
         setContent {
             ParentalControlTheme {
                 Surface(modifier = Modifier.fillMaxSize()) {
-                    ParentNavHost(openInstallApprovals = openInstallApprovals)
+                    ParentNavHost(openInstallApprovals = openInstallApprovals, openLaptopFamily = openLaptopFamily)
                 }
             }
         }
@@ -37,6 +39,7 @@ class MainActivity : FragmentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         openInstallApprovals.value = consumeDeepLink(intent)
+        intent.getStringExtra(EventNotifications.EXTRA_OPEN_LAPTOP_FAMILY)?.let { openLaptopFamily.value = it }
     }
 
     private fun consumeDeepLink(intent: Intent?): Boolean =

@@ -26,8 +26,8 @@ android {
         applicationId = "com.teo.parent"
         minSdk = 26
         targetSdk = 36
-        versionCode = 6
-        versionName = "0.5.0"
+        versionCode = 7
+        versionName = "0.5.1"
         // Real phones only — the x86 builds of WebRTC's native library (for emulators) were
         // ~25 MB of each APK.
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }

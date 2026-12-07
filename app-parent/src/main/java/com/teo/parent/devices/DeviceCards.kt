@@ -105,6 +105,10 @@ private fun DeviceStatusLine(device: Device) {
             style = MaterialTheme.typography.bodySmall, color = NestColors.InkSecondary
         )
         device.hasPendingLoginRequest -> StatusText("Просит войти", NestColors.Danger, icon = CoreR.drawable.nest_ic_bell)
+        grantOnItsWay(device) -> StatusText(
+            "Разрешено на ${formatMinutes(device.loginGrant!!.minutes)} · ноутбук открывается…",
+            NestColors.Success, icon = CoreR.drawable.nest_ic_lock_open
+        )
         left != null && left > 0 && !device.gateShowing ->
             StatusText("Открыт · осталось ${formatMinutes(left)}", NestColors.Success, icon = CoreR.drawable.nest_ic_lock_open)
         else -> StatusText("Закрыт · ждёт разрешения", NestColors.InkSecondary, icon = CoreR.drawable.nest_ic_lock)
@@ -284,6 +288,15 @@ fun DeviceDetailSheet(
             }
         )
     }
+}
+
+/** A parent just granted time and the laptop hasn't picked it up yet (it checks every few
+ *  seconds) — without this the card kept saying "Закрыт" right after pressing "15 мин". */
+private fun grantOnItsWay(device: Device): Boolean {
+    val grant = device.loginGrant ?: return false
+    if (grant.minutes <= 0 || grant.grantId.isEmpty() || grant.grantId == device.activeGrantId) return false
+    val grantedAt = grant.grantedAt?.time ?: return true // server timestamp not back yet — just written
+    return System.currentTimeMillis() - grantedAt < 3 * 60_000
 }
 
 /** Shows the rolling offline code for the chosen duration — see core OfflineCode. */

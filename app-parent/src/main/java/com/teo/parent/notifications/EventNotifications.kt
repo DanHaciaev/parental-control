@@ -21,6 +21,40 @@ object EventNotifications {
     private const val NOTIFICATION_ID = 2001
     private const val MAX_INBOX_LINES = 5
     const val EXTRA_OPEN_INSTALL_APPROVALS = "open_install_approvals"
+    /** familyId of the child whose laptop asked to open — tapping the notification goes straight
+     *  to that laptop's panel with the grant buttons. */
+    const val EXTRA_OPEN_LAPTOP_FAMILY = "open_laptop_family"
+    private const val LAPTOP_NOTIFICATION_ID = 2002
+
+    /** Its own notification (not folded into the generic list), so the tap can land on the
+     *  laptop's panel and a later routine event doesn't overwrite it. */
+    fun showLaptopRequest(context: Context, familyId: String, message: String) {
+        ensureChannel(context)
+        val intent = Intent(context, MainActivity::class.java).apply { putExtra(EXTRA_OPEN_LAPTOP_FAMILY, familyId) }
+        val pendingIntent = PendingIntent.getActivity(
+            context, familyId.hashCode(), intent,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+            .setContentTitle("Ноутбук")
+            .setContentText("$message — нажмите, чтобы разрешить")
+            .setSmallIcon(R.drawable.ic_notification)
+            .setAutoCancel(true)
+            .setContentIntent(pendingIntent)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setDefaults(NotificationCompat.DEFAULT_ALL)
+            .build()
+        (context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager)
+            .notify(LAPTOP_NOTIFICATION_ID, notification)
+    }
+
+    private fun ensureChannel(context: Context) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        manager.createNotificationChannel(
+            NotificationChannel(CHANNEL_ID, "Уведомления", NotificationManager.IMPORTANCE_HIGH).apply { enableVibration(true) }
+        )
+    }
 
     /** [messages] are each event's own human-readable text (e.g. "Ребёнок отключил геолокацию",
      *  "Ребёнок пытается установить: WhatsApp") — already descriptive per EventLogEntry.message at

@@ -72,7 +72,12 @@ class ParentAlertService : Service() {
                         if (sos.isNotEmpty()) {
                             SosNotifications.show(applicationContext)
                         }
-                        val other = newOnes.filterNot { it.type == EventType.SOS }
+                        newOnes.lastOrNull { it.type == EventType.LAPTOP_LOGIN_REQUEST }?.let { request ->
+                    EventNotifications.showLaptopRequest(
+                        applicationContext, familyId, childLabel?.let { "$it: ${request.message}" } ?: request.message
+                    )
+                }
+                val other = newOnes.filterNot { it.type == EventType.SOS || it.type == EventType.LAPTOP_LOGIN_REQUEST }
                         if (other.isNotEmpty()) {
                             val deepLinkInstalls = other.any {
                                 it.type == EventType.INSTALL_ATTEMPT || it.type == EventType.NEW_INSTALL

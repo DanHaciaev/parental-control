@@ -134,6 +134,7 @@ private fun NavLabel(text: String) {
 fun DashboardScreen(
     onSignOut: () -> Unit,
     openInstallApprovals: MutableState<Boolean> = mutableStateOf(false),
+    openLaptopFamily: MutableState<String?> = mutableStateOf(null),
     children: List<ChildSummary> = emptyList(),
     selectedFamilyId: String? = null,
     onSelectChild: (String) -> Unit = {},
@@ -171,6 +172,22 @@ fun DashboardScreen(
             activeOverlay = OverlayScreen.INSTALL_APPROVALS
             openInstallApprovals.value = false
         }
+    }
+
+    // Tapped "Сын просит открыть ноутбук": switch to that child if needed, then open the laptop's
+    // panel (the one asking, else the first) as soon as the devices have loaded.
+    LaunchedEffect(openLaptopFamily.value, selectedFamilyId, uiState.devices) {
+        val family = openLaptopFamily.value ?: return@LaunchedEffect
+        if (family != selectedFamilyId) {
+            onSelectChild(family)
+            return@LaunchedEffect
+        }
+        val device = uiState.devices.firstOrNull { it.hasPendingLoginRequest } ?: uiState.devices.firstOrNull()
+            ?: return@LaunchedEffect
+        selectedTab = 0
+        activeOverlay = null
+        selectedDevice = device
+        openLaptopFamily.value = null
     }
 
     val notificationLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}

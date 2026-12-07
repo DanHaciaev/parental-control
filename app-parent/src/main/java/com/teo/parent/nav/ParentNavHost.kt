@@ -47,7 +47,10 @@ private const val ROUTE_PROTECT = "protect_setup"
 private const val ROUTE_DASHBOARD = "dashboard"
 
 @Composable
-fun ParentNavHost(openInstallApprovals: MutableState<Boolean> = mutableStateOf(false)) {
+fun ParentNavHost(
+    openInstallApprovals: MutableState<Boolean> = mutableStateOf(false),
+    openLaptopFamily: MutableState<String?> = mutableStateOf(null)
+) {
     val navController = rememberNavController()
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -168,6 +171,7 @@ fun ParentNavHost(openInstallApprovals: MutableState<Boolean> = mutableStateOf(f
                 DashboardScreen(
                     onSignOut = { authViewModel.signOut() },
                     openInstallApprovals = openInstallApprovals,
+                    openLaptopFamily = openLaptopFamily,
                     children = uiState.children,
                     selectedFamilyId = uiState.familyId,
                     onSelectChild = { authViewModel.selectChild(it) },

@@ -39,7 +39,12 @@ class EventPollWorker @AssistedInject constructor(
                 if (pending.any { it.type == EventType.SOS }) {
                     SosNotifications.show(applicationContext)
                 }
-                val other = pending.filterNot { it.type == EventType.SOS }
+                pending.lastOrNull { it.type == EventType.LAPTOP_LOGIN_REQUEST }?.let { request ->
+                    EventNotifications.showLaptopRequest(
+                        applicationContext, family.id, childLabel?.let { "$it: ${request.message}" } ?: request.message
+                    )
+                }
+                val other = pending.filterNot { it.type == EventType.SOS || it.type == EventType.LAPTOP_LOGIN_REQUEST }
                 if (other.isNotEmpty()) {
                     val deepLinkInstalls = other.any { it.type == EventType.INSTALL_ATTEMPT || it.type == EventType.NEW_INSTALL }
                     val messages = other.map { e -> childLabel?.let { "$it: ${e.message}" } ?: e.message }
