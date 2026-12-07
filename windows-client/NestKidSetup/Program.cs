@@ -179,6 +179,14 @@ void Install()
     SetPowerPolicy("0e796bdb-100d-47d6-a2d5-f7d2daa51f51", 1); // require sign-in on wake
     SetPowerPolicy("5CA83367-6E45-459F-A27B-476B1D01C936", 1); // lid close → sleep
 
+    // The built-in Administrator is hidden from the sign-in screen (AdminAccounts), which also
+    // hides it from the UAC prompt — leaving only a "Нет" button. With this policy UAC always
+    // shows "user name + password" fields instead, so the parent can type .\Администратор.
+    using (var credUi = Registry.LocalMachine.CreateSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\CredUI"))
+    {
+        credUi.SetValue("EnumerateAdministrators", 0, RegistryValueKind.DWord);
+    }
+
     Run("sc.exe", $"start {ServiceName}");
 }
 
