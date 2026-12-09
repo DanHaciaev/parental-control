@@ -46,7 +46,10 @@ class ParentAlertService : Service() {
         startForeground(NOTIFICATION_ID, buildOwnNotification())
         serviceScope.launch {
             val uid = auth.currentUser?.uid ?: run { stopSelf(); return@launch }
-            val families = runCatching { familyRepository.familiesForParent(uid) }.getOrDefault(emptyList())
+            // No network yet (right after a reboot, in the metro…) used to stop the service for
+            // good — and with it every alert until the parent happened to open the app. Keep
+            // trying instead; only a successful answer of "no children" stops it.
+            val families = loadFamiliesRetrying(uid)
             if (families.isEmpty()) { stopSelf(); return@launch }
             // One listener per child — events arrive for every child, not just the one currently
             // open in the app. Children added later are picked up on the next service start.
@@ -54,6 +57,15 @@ class ParentAlertService : Service() {
                 val childLabel = if (families.size > 1) family.childName?.takeIf { it.isNotBlank() } else null
                 launch { watchFamily(uid, family.id, childLabel) }
             }
+        }
+    }
+
+    private suspend fun loadFamiliesRetrying(uid: String): List<com.teo.core.model.Family> {
+        var backoffMs = 5_000L
+        while (true) {
+            runCatching { familyRepository.familiesForParent(uid) }.onSuccess { return it }
+            delay(backoffMs)
+            backoffMs = (backoffMs * 2).coerceAtMost(60_000L)
         }
     }
 
@@ -92,6 +104,9 @@ class ParentAlertService : Service() {
             }
         }
     }
+
+    /** Restarted by the system if it gets killed for memory. */
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY
 
     override fun onBind(intent: Intent?): IBinder? = null
 

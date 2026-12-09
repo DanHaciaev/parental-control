@@ -1,6 +1,8 @@
 package com.teo.parent.devices
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -9,9 +11,11 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -23,7 +27,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -38,7 +42,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -78,17 +83,18 @@ fun DeviceCard(
             }
         }
         if (device.hasPendingLoginRequest) {
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(14.dp))
             Text("Разрешить на:", style = MaterialTheme.typography.labelMedium, color = NestColors.InkSecondary)
-            Spacer(Modifier.height(6.dp))
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                QUICK_GRANT_MINUTES.forEach { minutes ->
-                    Button(onClick = { onGrant(minutes) }) { Text(formatMinutes(minutes)) }
-                }
-                OutlinedButton(onClick = onClick) { Text("Другое") }
+            Spacer(Modifier.height(8.dp))
+            // Answering from the home screen is one tap: a tile opens the laptop right away.
+            DurationTiles(selected = null, onPick = onGrant)
+            Spacer(Modifier.height(4.dp))
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = onClick, modifier = Modifier.weight(1f)) { Text("Другое время") }
                 TextButton(
                     onClick = onDeny,
-                    colors = ButtonDefaults.textButtonColors(contentColor = NestColors.Danger)
+                    colors = ButtonDefaults.textButtonColors(contentColor = NestColors.Danger),
+                    modifier = Modifier.weight(1f)
                 ) { Text("Отклонить") }
             }
         }
@@ -130,11 +136,9 @@ fun DeviceDetailSheet(
 ) {
     var limitMinutes by remember { mutableIntStateOf(device.dailyLimitMinutes ?: 60) }
     var limitEnabled by remember { mutableStateOf(device.dailyLimitMinutes != null) }
-    var customMinutes by remember { mutableStateOf("") }
     var showRemoveConfirm by remember { mutableStateOf(false) }
     var showOfflineCode by remember { mutableStateOf(false) }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val running = device.grantMinutesLeft?.let { it > 0 && !device.gateShowing } == true
 
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState, containerColor = NestColors.Background) {
         Column(
@@ -154,46 +158,7 @@ fun DeviceDetailSheet(
             }
 
             if (device.loginGate) {
-                NestCard(modifier = Modifier.fillMaxWidth()) {
-                    Text(
-                        if (running) "Добавить время" else if (device.hasPendingLoginRequest) "Сын просит войти" else "Открыть ноутбук",
-                        style = MaterialTheme.typography.titleMedium
-                    )
-                    Text(
-                        "Время считается, только пока ноутбук открыт и не спит.",
-                        style = MaterialTheme.typography.bodySmall, color = NestColors.InkSecondary
-                    )
-                    Spacer(Modifier.height(12.dp))
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        QUICK_GRANT_MINUTES.forEach { minutes ->
-                            Button(onClick = { onGrant(minutes) }) { Text(formatMinutes(minutes)) }
-                        }
-                    }
-                    Spacer(Modifier.height(12.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        OutlinedTextField(
-                            value = customMinutes,
-                            onValueChange = { v -> customMinutes = v.filter(Char::isDigit).take(3) },
-                            label = { Text("Другое время, мин") },
-                            singleLine = true,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            modifier = Modifier.weight(1f)
-                        )
-                        Spacer(Modifier.width(10.dp))
-                        val custom = customMinutes.toIntOrNull()
-                        Button(onClick = { custom?.let(onGrant) }, enabled = custom != null && custom in 1..720) { Text("Разрешить") }
-                    }
-                    if (device.hasPendingLoginRequest) {
-                        TextButton(
-                            onClick = onDeny,
-                            colors = ButtonDefaults.textButtonColors(contentColor = NestColors.Danger),
-                            modifier = Modifier.fillMaxWidth()
-                        ) { Text("Отклонить запрос") }
-                    }
-                    if (running) {
-                        OutlinedButton(onClick = onLockNow, modifier = Modifier.fillMaxWidth()) { Text("Закрыть ноутбук сейчас") }
-                    }
-                }
+                LaptopGrantCard(device = device, onGrant = onGrant, onDeny = onDeny, onLockNow = onLockNow)
 
                 NestCard(modifier = Modifier.fillMaxWidth(), onClick = { showOfflineCode = true }) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -287,6 +252,121 @@ fun DeviceDetailSheet(
                 TextButton(onClick = { showRemoveConfirm = false }) { Text("Отмена") }
             }
         )
+    }
+}
+
+/** "Открыть ноутбук" in the laptop's sheet: pick a duration (a tile or the stepper), then one
+ *  clear action button — no keyboard, no half-row of buttons, and a tap on a tile can't open the
+ *  laptop by mistake. */
+@Composable
+fun LaptopGrantCard(device: Device, onGrant: (Int) -> Unit, onDeny: () -> Unit, onLockNow: () -> Unit) {
+    var grantMinutes by remember { mutableIntStateOf(30) }
+    val running = device.grantMinutesLeft?.let { it > 0 && !device.gateShowing } == true
+    NestCard(modifier = Modifier.fillMaxWidth()) {
+        Text(
+            if (running) "Изменить время" else if (device.hasPendingLoginRequest) "Сын просит войти" else "Открыть ноутбук",
+            style = MaterialTheme.typography.titleMedium
+        )
+        Text(
+            "Время считается, только пока ноутбук открыт и не спит.",
+            style = MaterialTheme.typography.bodySmall, color = NestColors.InkSecondary
+        )
+        Spacer(Modifier.height(14.dp))
+        DurationTiles(selected = grantMinutes, onPick = { grantMinutes = it })
+        Spacer(Modifier.height(10.dp))
+        MinutesStepper(minutes = grantMinutes, onChange = { grantMinutes = it })
+        Spacer(Modifier.height(14.dp))
+        Button(
+            onClick = { onGrant(grantMinutes) },
+            modifier = Modifier.fillMaxWidth().height(52.dp),
+            shape = RoundedCornerShape(14.dp)
+        ) {
+            Text("Открыть на ${formatMinutes(grantMinutes)}", style = MaterialTheme.typography.titleSmall)
+        }
+        if (device.hasPendingLoginRequest) {
+            TextButton(
+                onClick = onDeny,
+                colors = ButtonDefaults.textButtonColors(contentColor = NestColors.Danger),
+                modifier = Modifier.fillMaxWidth()
+            ) { Text("Отклонить запрос") }
+        }
+        if (running) {
+            Spacer(Modifier.height(8.dp))
+            OutlinedButton(
+                onClick = onLockNow,
+                modifier = Modifier.fillMaxWidth().height(48.dp),
+                shape = RoundedCornerShape(14.dp)
+            ) { Text("Закрыть ноутбук сейчас") }
+        }
+    }
+}
+
+/** The quick durations as four equal tiles in one row — they never wrap, so "2 ч" can't end up on
+ *  a line of its own. [selected] is highlighted (null = none, for the home card's one-tap tiles). */
+@Composable
+private fun DurationTiles(selected: Int?, onPick: (Int) -> Unit) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        QUICK_GRANT_MINUTES.forEach { minutes ->
+            val isSelected = minutes == selected
+            Surface(
+                onClick = { onPick(minutes) },
+                shape = RoundedCornerShape(14.dp),
+                color = if (isSelected) NestColors.Navy else NestColors.NavyTint,
+                contentColor = if (isSelected) Color.White else NestColors.Navy,
+                modifier = Modifier.weight(1f).height(52.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Text(formatMinutes(minutes), style = MaterialTheme.typography.titleSmall, maxLines = 1)
+                }
+            }
+        }
+    }
+}
+
+private const val MIN_GRANT = 5
+private const val MAX_GRANT = 720
+
+/** "−  45 мин  +" for any other duration: steps of 5 min up to an hour, 15 min above. */
+@Composable
+private fun MinutesStepper(minutes: Int, onChange: (Int) -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(NestColors.Background)
+            .padding(6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        StepButton("−", enabled = minutes > MIN_GRANT) {
+            onChange((if (minutes > 60) minutes - 15 else minutes - 5).coerceAtLeast(MIN_GRANT))
+        }
+        Text(
+            formatMinutes(minutes),
+            style = MaterialTheme.typography.titleLarge,
+            color = NestColors.Ink,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.weight(1f)
+        )
+        StepButton("+", enabled = minutes < MAX_GRANT) {
+            onChange((if (minutes >= 60) minutes + 15 else minutes + 5).coerceAtMost(MAX_GRANT))
+        }
+    }
+}
+
+@Composable
+private fun StepButton(symbol: String, enabled: Boolean, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        enabled = enabled,
+        shape = CircleShape,
+        color = NestColors.Surface,
+        contentColor = if (enabled) NestColors.Navy else NestColors.Silver,
+        shadowElevation = 1.dp,
+        modifier = Modifier.size(44.dp)
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Text(symbol, fontSize = 22.sp, style = MaterialTheme.typography.titleLarge)
+        }
     }
 }
 

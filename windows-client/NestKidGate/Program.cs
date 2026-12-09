@@ -3,7 +3,8 @@ namespace NestKidGate;
 /// <summary>
 /// The login gate's screen, started by NestKidService on the signed-in user's desktop:
 ///   --gate       full-screen "Ноутбук закрыт" over every monitor until the service says it's open
-///   --warn N     a small "N минут осталось" banner
+///   --warn-sec N a small "осталось N минут" banner with a countdown from N seconds
+///                (--warn N, in minutes, is still understood)
 ///   --preview    the gate in a normal, closable window, no keyboard blocking — for looking at it
 ///                on a development machine without locking anything
 /// </summary>
@@ -15,10 +16,15 @@ internal static class Program
         ApplicationConfiguration.Initialize();
         var mode = args.FirstOrDefault() ?? "--preview";
 
-        if (mode == "--warn")
+        if (mode is "--warn-sec" or "--warn")
         {
-            var minutes = args.Length > 1 && int.TryParse(args[1], out var m) ? m : 5;
-            Application.Run(new WarnForm(minutes));
+            // --warn-sec N: seconds left (current service); --warn N: minutes (older service).
+            var value = args.Length > 1 && int.TryParse(args[1], out var v) ? v : 300;
+            var seconds = mode == "--warn" ? value * 60 : value;
+            // Only one banner at a time — the next stage replaces nothing, it just waits its turn.
+            using var warnMutex = new Mutex(true, @"Local\NestKidWarn", out var firstWarn);
+            if (!firstWarn) return;
+            Application.Run(new WarnForm(seconds));
             return;
         }
 
@@ -28,6 +34,7 @@ internal static class Program
         if (!isNew) return;
 
         using var blocker = preview ? null : new KeyboardBlocker();
+        if (preview && args.Length > 1) GateForm.PreviewState = args[1];
         var main = new GateForm(Screen.PrimaryScreen ?? Screen.AllScreens[0], primary: true, preview);
         if (!preview)
         {

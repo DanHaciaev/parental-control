@@ -34,7 +34,13 @@ public class Worker : BackgroundService
     private static readonly TimeSpan TamperWindow = TimeSpan.FromSeconds(60);
     /// <summary>A parent grant older than this when first seen is ignored (stale, e.g. after a reinstall).</summary>
     private static readonly TimeSpan GrantMaxAge = TimeSpan.FromMinutes(30);
-    private const int WarnBeforeEndSeconds = 5 * 60;
+    /// <summary>Banners before the grant ends: at 5 minutes and at 1 minute left.</summary>
+    private static readonly int[] WarnAtSeconds = { 5 * 60, 60 };
+    private const double MaxTickSeconds = 5;
+    /// <summary>A pending request is re-sent automatically only after this long without an answer.</summary>
+    private static readonly TimeSpan RequestResendAfter = TimeSpan.FromMinutes(10);
+    private static readonly TimeSpan DeniedHold = TimeSpan.FromMinutes(10);
+    private static readonly TimeSpan AutoRequestRetry = TimeSpan.FromSeconds(30);
     private const int MaxWrongCodes = 5;
     private static readonly TimeSpan WrongCodeLockout = TimeSpan.FromMinutes(2);
 
@@ -63,7 +69,9 @@ public class Worker : BackgroundService
     private string? _taskMgrDisabledForSid;
     private readonly Queue<DateTime> _gateKills = new();
     private bool _gateEngaged;
-    private string? _warnedForGrant;
+    private string? _warnedKey;
+    private DateTime _lastAutoRequestAt = DateTime.MinValue;
+    private DateTime _deniedAt = DateTime.MinValue;
     private string? _pendingRequestId;
     private DateTime _pendingRequestAt = DateTime.MinValue;
     private string _requestState = "none";
@@ -125,6 +133,9 @@ public class Worker : BackgroundService
                 // or a changed system time doesn't stretch or shrink anyone's minutes.
                 var elapsed = clock.Elapsed.TotalSeconds;
                 clock.Restart();
+                // A long gap between ticks is sleep/hibernation (the lid was closed) — that time is
+                // nobody's screen time. Matters now that waking up no longer asks for a PIN.
+                if (elapsed > MaxTickSeconds) elapsed = TickInterval.TotalSeconds;
 
                 var sessionId = UserSession.ActiveUserSessionId();
                 var unlocked = sessionId != null && _sessionWatcher.IsUnlocked;
@@ -145,6 +156,17 @@ public class Worker : BackgroundService
                     engaged = _state.LoginGate && !GrantActive() && unlocked;
                     _gateEngaged = engaged;
                     if (!engaged && GrantActive()) _requestState = "none";
+                    // "Нет" from mom holds while the gate stays up; opening the laptop again after a
+                    // while asks anew by itself.
+                    if (!engaged && _requestState == "denied" && DateTime.UtcNow - _deniedAt > DeniedHold) _requestState = "none";
+                }
+
+                // The gate being up asks mom right away — no button for the child to find first.
+                // Retried every half minute if it couldn't be sent (no network yet after boot).
+                if (engaged && _requestState == "none" && DateTime.UtcNow - _lastAutoRequestAt > AutoRequestRetry)
+                {
+                    _lastAutoRequestAt = DateTime.UtcNow;
+                    _ = StartRequestAsync(automatic: true);
                 }
 
                 EnforceGate(engaged, sessionId);
@@ -221,15 +243,22 @@ public class Worker : BackgroundService
         if (_gatePid == null) _logger.LogWarning("Could not start the gate screen — retrying next tick.");
     }
 
-    /// <summary>A small banner five minutes before the grant runs out.</summary>
+    /// <summary>A small banner at 5 minutes and again at 1 minute before the grant runs out (only
+    /// the latest stage that applies — a 3-minute grant gets just the 1-minute one).</summary>
     private void MaybeWarn(uint? sessionId, bool unlocked)
     {
         if (sessionId == null || !unlocked) return;
         var left = GrantSecondsLeft();
-        if (left == null || left > WarnBeforeEndSeconds || _warnedForGrant == _state.ActiveGrantId) return;
-        _warnedForGrant = _state.ActiveGrantId;
-        var minutes = Math.Max(1, (left.Value + 59) / 60);
-        UserSession.Launch(sessionId.Value, $"\"{GateExePath}\" --warn {minutes}");
+        if (left == null) return;
+        var stage = WarnAtSeconds.LastOrDefault(s => left.Value <= s);
+        if (stage == 0) return;
+        // A grant shorter than the first stage starts below it — skip straight to the stage it's in,
+        // but don't nag at the very start of a short grant.
+        if (_state.ActiveGrantUsedSeconds < 30) { _warnedKey = $"{_state.ActiveGrantId}|{stage}"; return; }
+        var key = $"{_state.ActiveGrantId}|{stage}";
+        if (_warnedKey == key) return;
+        _warnedKey = key;
+        UserSession.Launch(sessionId.Value, $"\"{GateExePath}\" --warn-sec {left.Value}");
     }
 
     private static bool IsRunning(int pid)
@@ -414,12 +443,16 @@ public class Worker : BackgroundService
         _pendingRequestId = null;
     }
 
-    private async Task StartRequestAsync()
+    /// <param name="automatic">Sent by the gate going up rather than by the child's tap: never
+    /// overrides mom's recent "Нет", and doesn't re-send a request she simply hasn't answered yet.</param>
+    private async Task StartRequestAsync(bool automatic = false)
     {
         lock (_lock)
         {
-            // One request at a time; tapping again just re-sends after a couple of minutes.
-            if (_requestState == "pending" && DateTime.UtcNow - _pendingRequestAt < TimeSpan.FromMinutes(2)) return;
+            if (automatic && _requestState == "denied") return;
+            // One request at a time; tapping again re-sends after a couple of minutes.
+            var resendAfter = automatic ? RequestResendAfter : TimeSpan.FromMinutes(2);
+            if (_requestState == "pending" && DateTime.UtcNow - _pendingRequestAt < resendAfter) return;
             _pendingRequestId = Guid.NewGuid().ToString();
             _pendingRequestAt = DateTime.UtcNow;
             _requestState = "pending";
@@ -595,7 +628,7 @@ public class Worker : BackgroundService
 
         // A zero-minute grant is the parent's "Закрыть ноутбук сейчас".
         StartGrant(grantId, minutes);
-        _warnedForGrant = null;
+        _warnedKey = null;
     }
 
     private void ApplyRequestAnswer(Dictionary<string, object?> doc)
@@ -608,6 +641,7 @@ public class Worker : BackgroundService
         if (status == "DENIED")
         {
             _requestState = "denied";
+            _deniedAt = DateTime.UtcNow;
             _pendingRequestId = null;
         }
     }

@@ -29,6 +29,9 @@ class EventPollWorker @AssistedInject constructor(
 
     override suspend fun doWork(): Result {
         val uid = auth.currentUser?.uid ?: return Result.success()
+        // The live listener got killed: bring it back (allowed from here once the app is exempt
+        // from battery optimization; otherwise Android refuses and this poll is the fallback).
+        runCatching { ParentAlertService.start(applicationContext) }
 
         return try {
             val families = familyRepository.familiesForParent(uid)

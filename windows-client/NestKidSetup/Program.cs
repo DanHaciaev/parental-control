@@ -175,8 +175,11 @@ void Install()
         key.SetValue("", "Service");
     }
 
-    // Policies only an administrator can change: a password after sleep, and closing the lid sleeps.
-    SetPowerPolicy("0e796bdb-100d-47d6-a2d5-f7d2daa51f51", 1); // require sign-in on wake
+    // Policies only an administrator can change. Waking up does NOT ask for the Windows PIN — the
+    // Nest Kid screen is the lock: opening the lid goes straight to it (or back to the game while
+    // time is left). Sleep time isn't counted (Worker skips long gaps between ticks). The PIN is
+    // still asked when the laptop is switched on or restarted. Closing the lid sleeps.
+    SetPowerPolicy("0e796bdb-100d-47d6-a2d5-f7d2daa51f51", 0); // no sign-in on wake
     SetPowerPolicy("5CA83367-6E45-459F-A27B-476B1D01C936", 1); // lid close → sleep
 
     // The built-in Administrator is hidden from the sign-in screen (AdminAccounts), which also

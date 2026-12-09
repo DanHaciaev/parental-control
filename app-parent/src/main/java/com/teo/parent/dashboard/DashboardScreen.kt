@@ -113,6 +113,7 @@ import com.teo.parent.ui.theme.CategoryFreeBg
 import com.teo.parent.ui.theme.CategoryTimed
 import com.teo.parent.ui.theme.CategoryTimedBg
 import com.teo.parent.ui.theme.SoftAlert
+import com.teo.parent.work.BatteryOptimization
 import com.teo.parent.work.WorkScheduler
 
 private val TAB_TITLES = listOf("Главная", "История", "Задания и запросы", "Карта", "Ещё")
@@ -190,10 +191,17 @@ fun DashboardScreen(
         openLaptopFamily.value = null
     }
 
-    val notificationLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    // After the notification permission (one system dialog at a time): ask to be left out of
+    // battery optimization — otherwise a dozing phone silences the live alert listener and the
+    // laptop's "открой ноутбук" reaches mom late or never.
+    val notificationLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        BatteryOptimization.requestExemptionIfNeeded(context)
+    }
     LaunchedEffect(Unit) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            BatteryOptimization.requestExemptionIfNeeded(context)
         }
         WorkScheduler.scheduleEventPoll(context)
     }
